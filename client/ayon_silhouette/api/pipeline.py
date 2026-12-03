@@ -10,7 +10,6 @@ from qtpy import QtCore
 
 from ayon_core.host import HostBase, IWorkfileHost, ILoadHost, IPublishHost
 from ayon_core.tools.utils import host_tools
-from ayon_core.tools.task_in_use import install_task_in_use_notifier
 from ayon_core.pipeline import (
     register_loader_plugin_path,
     register_creator_plugin_path,
@@ -21,10 +20,6 @@ from ayon_core.pipeline import (
     registered_host
 )
 from ayon_core.pipeline.load import any_outdated_containers
-from ayon_core.pipeline.workfile.task_usage import (
-    install_task_usage_tracker,
-    uninstall_task_usage_tracker,
-)
 from ayon_core.lib import emit_event, register_event_callback
 from ayon_core.pipeline.context_tools import (
     get_current_task_entity,
@@ -46,6 +41,19 @@ except ImportError:
     from ayon_core.pipeline.context_tools import (
         version_up_current_workfile as save_next_version
     )
+
+# TODO: Import directly once 'package.py' requires an ayon-core version
+#   with task in-use notification (ynput/ayon-core#2160). Until then the
+#   addon also works with older ayon-core versions.
+try:
+    from ayon_core.pipeline.workfile.task_usage import (
+        install_task_usage_tracker,
+        uninstall_task_usage_tracker,
+    )
+    from ayon_core.tools.task_in_use import install_task_in_use_notifier
+    HAS_TASK_IN_USE = True
+except ImportError:
+    HAS_TASK_IN_USE = False
 
 import fx
 import hook
@@ -130,7 +138,8 @@ class SilhouetteHost(HostBase, IWorkfileHost, ILoadHost, IPublishHost):
             defer(partial(self._install_menu, project_settings))
             defer(partial(self._install_shortcuts, project_settings),
                   timeout=500)
-            defer(self._install_task_usage)
+            if HAS_TASK_IN_USE:
+                defer(self._install_task_usage)
             defer(_keep_python_threads_running)
         self._install_hooks()
 
