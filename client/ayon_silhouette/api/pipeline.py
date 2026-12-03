@@ -69,6 +69,7 @@ def _get_project() -> "fx.Project":
 
 class SilhouetteHost(HostBase, IWorkfileHost, ILoadHost, IPublishHost):
     name = "silhouette"
+    supports_new_workfile = True
 
     context_data_key = "AYON_context"
 
@@ -270,6 +271,19 @@ class SilhouetteHost(HostBase, IWorkfileHost, ILoadHost, IPublishHost):
             )
         if zipped_filepath and is_in_workdir():
             os.remove(zipped_filepath)
+
+    def create_new_workfile(self, new_workfile_context):
+        project = fx.activeProject()
+        if project:
+            # `fx.closeProject` is only available in Silhouette 2026+
+            if hasattr(fx, "closeProject"):
+                fx.closeProject(project)
+            else:
+                fx.setActiveProject(None)
+        _generate_default_session(
+            task_entity=new_workfile_context.task_entity,
+            project_settings=new_workfile_context.project_settings,
+        )
 
     def save_workfile(self, filepath=None):
         project = _get_project()
@@ -493,11 +507,18 @@ def _on_set_frame_range():
     lib.set_frame_range_from_entity(session, task_entity)
 
 
-def _generate_default_session():
-    """Create a project and session using the current context task attributes.
+def _generate_default_session(task_entity=None, project_settings=None):
+    """Create a project and session using the task attributes.
 
-    This is called on startup to ensure a session is available for the user
-    that matches the expected frame range and resolution.
+    This is called on startup and for a new workfile to ensure a session is
+    available for the user that matches the expected frame range and
+    resolution.
+
+    Args:
+        task_entity (Optional[dict]): Task entity to apply the session
+            settings from. Defaults to the current context task.
+        project_settings (Optional[dict]): Project settings. Defaults to
+            the current project settings.
 
     """
     project = fx.activeProject()
@@ -516,7 +537,7 @@ def _generate_default_session():
             # TODO: Define a better default name? Or make customizable?
             label="Main"
         )
-        lib.reset_session_settings(session)
+        lib.reset_session_settings(session, task_entity, project_settings)
 
         # TODO: Generate session from one of the available templates
         #   so that e.g. default paint or roto nodes are available
