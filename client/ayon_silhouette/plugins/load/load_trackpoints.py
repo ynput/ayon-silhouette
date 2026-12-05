@@ -11,11 +11,10 @@ class TrackPointsLoader(plugin.SilhouetteImportLoader):
     label = "Load Trackers"
     order = -5
     representations = {"*"}
-    extensions = {"txt"}
+    extensions = {"nk"}
 
-    io_module = "After Effects Corner-Pin"
+    io_module = "Nuke 5"
     # TODO: Support "Nuke"           # .nk
-    # TODO: Support "Nuke 5"         # .nk
     # TODO: Support "Shake"          # .txt
     # TODO: Support "Simple Format"  # .txt
 
