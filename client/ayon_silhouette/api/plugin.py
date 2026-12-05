@@ -91,19 +91,13 @@ class SilhouetteCreator(Creator):
         selected_nodes = []
         if use_selection:
             # Allow to imprint on a currently selected node of the same type
-            # as this creator would generate. If the node is already imprinted
-            # by a Creator then raise an error - otherwise use it as the
-            # instance node.
+            # as this creator would generate. A node can hold multiple
+            # publish instances.
             valid_node_types = self.valid_node_types or {self.create_node_type}
             selected_nodes = [
                 node for node in fx.selection() if isinstance(node, fx.Node)]
             for node in selected_nodes:
                 if node.type in valid_node_types:
-                    data = lib.read(node)
-                    if data and data.get("creator_identifier"):
-                        raise CreatorError(
-                            "Selected node is already imprinted by a Creator."
-                        )
                     instance_node = node
                     self.log.info(
                         f"Using selected node as instance node: {node.label}")
