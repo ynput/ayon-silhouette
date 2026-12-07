@@ -229,16 +229,17 @@ def set_resolution_from_entity(session, task_entity):
 
 
 def set_frame_range_from_entity(session, task_entity):
-    """Set frame range and FPS from task entity attributes.
+    """Set frame range including handles and FPS from task entity attributes.
 
     Args:
         session (fx.Session): The Silhouette session.
         task_entity (dict): Task entity.
 
     """
-    frame_start = task_entity["attrib"]["frameStart"]
-    frame_end = task_entity["attrib"]["frameEnd"]
-    fps = task_entity["attrib"]["fps"]
+    attrib = task_entity["attrib"]
+    frame_start = attrib["frameStart"] - attrib["handleStart"]
+    frame_end = attrib["frameEnd"] + attrib["handleEnd"]
+    fps = attrib["fps"]
 
     with undo_chunk("Set session frame range"):
         session.frameRate = fps
