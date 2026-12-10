@@ -35,14 +35,17 @@ class CreatePluginModel(BaseSettingsModel):
 
 class CreatePluginsModel(BaseSettingsModel):
     CreateMatteShapes: CreatePluginModel = SettingsField(
+        default_factory=CreatePluginModel,
         title="Matte Shapes",
         description="Create Matte Shapes plugin settings.",
     )
     CreateRender: CreatePluginModel = SettingsField(
+        default_factory=CreatePluginModel,
         title="Render",
         description="Create Render plugin settings.",
     )
     CreateTrackPoints: CreatePluginModel = SettingsField(
+        default_factory=CreatePluginModel,
         title="Track Points",
         description="Create Track Points plugin settings.",
     )
