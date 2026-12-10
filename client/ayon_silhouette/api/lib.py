@@ -153,6 +153,10 @@ def imprint_property(node, data, key):
         prop.hidden = True
         node.addProperty(prop)
 
+    # Exclude from 'Reset All' (Silhouette 2025+)
+    if hasattr(prop, "noReset"):
+        prop.noReset = True
+
     # Set value
     prop.value = value
 
