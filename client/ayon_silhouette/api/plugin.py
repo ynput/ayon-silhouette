@@ -82,7 +82,9 @@ class SilhouetteCreator(Creator):
 
         session = fx.activeSession()
         if not session:
-            return
+            raise CreatorError(
+                "No active session. Open or create a session first."
+            )
 
         instance_node = None
         use_selection = pre_create_data.get("use_selection")
