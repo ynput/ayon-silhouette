@@ -57,6 +57,9 @@ WORKFILE_BUILD_PATH = os.path.join(PLUGINS_DIR, "workfile_build")
 AYON_CONTAINERS = lib.AYON_CONTAINERS
 AYON_CONTEXT_CREATOR_IDENTIFIER = "io.ayon.create.context"
 
+# Reused so repeated saves update one pop-up instead of stacking new ones
+_session_popup = None
+
 
 def defer(callable, timeout=0):
     """Defer a callable to the next event loop."""
@@ -95,6 +98,7 @@ class SilhouetteHost(HostBase, IWorkfileHost, ILoadHost, IPublishHost):
         self._install_hooks()
 
         register_event_callback("open", on_open)
+        register_event_callback("save", on_save)
         register_event_callback("init", on_init)
 
     def _install_menu(self, project_settings: dict):
@@ -429,6 +433,8 @@ def on_open():
     def _process():
         from ayon_core.tools.utils import SimplePopup
 
+        validate_session()
+
         if not any_outdated_containers():
             return
 
@@ -460,6 +466,64 @@ def on_open():
     # we act upon the new project? We may need to rely on the
     # `project_selected` hook instead
     defer(_process)
+
+
+def on_save():
+    validate_session()
+
+
+def validate_session():
+    """Warn when the active session does not match the current task.
+
+    Shows a pop-up with a button to apply the task's resolution, pixel
+    aspect, FPS and frame range to the active session.
+    """
+    global _session_popup
+
+    session = fx.activeSession()
+    task_entity = get_current_task_entity()
+    if not session or not task_entity:
+        return
+
+    mismatches = lib.get_session_mismatches(session, task_entity)
+    if not mismatches:
+        if _session_popup is not None:
+            _session_popup.close()
+        return
+
+    context = get_current_context()
+    message = "Session '{}' does not match {} > {}\n{}".format(
+        session.label,
+        context["folder_path"],
+        context["task_name"],
+        "\n".join(mismatches)
+    )
+    log.warning(message)
+
+    parent = lib.get_main_window()
+    if not fx.gui or parent is None:
+        return
+
+    if _session_popup is None:
+        from ayon_core.tools.utils import SimplePopup
+
+        _session_popup = SimplePopup(parent=parent)
+        _session_popup.setWindowTitle(
+            "Silhouette session does not match the task")
+        _session_popup.set_button_text("Repair")
+    else:
+        _session_popup.on_clicked.disconnect()
+    _session_popup.on_clicked.connect(
+        partial(_on_repair_session, session, task_entity))
+    _session_popup.set_message(message)
+    _session_popup.show()
+
+
+def _on_repair_session(session, task_entity):
+    """Apply the task's settings to the session."""
+    with lib.undo_chunk("Set session from task"):
+        lib.set_resolution_from_entity(session, task_entity)
+        lib.set_frame_range_from_entity(session, task_entity)
 
 
 def on_init():
