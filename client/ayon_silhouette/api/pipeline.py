@@ -511,17 +511,16 @@ def validate_session():
         _session_popup.setWindowTitle(
             "Silhouette session does not match the task")
         _session_popup.set_button_text("Repair")
-        _session_popup.on_clicked.connect(_on_repair_session)
+    else:
+        _session_popup.on_clicked.disconnect()
+    _session_popup.on_clicked.connect(
+        partial(_on_repair_session, session, task_entity))
     _session_popup.set_message(message)
     _session_popup.show()
 
 
-def _on_repair_session():
-    """Apply the current task's settings to the active session."""
-    session = fx.activeSession()
-    if not session:
-        return
-    task_entity = get_current_task_entity()
+def _on_repair_session(session, task_entity):
+    """Apply the task's settings to the session."""
     with lib.undo_chunk("Set session from task"):
         lib.set_resolution_from_entity(session, task_entity)
         lib.set_frame_range_from_entity(session, task_entity)
