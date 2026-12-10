@@ -82,7 +82,9 @@ class SilhouetteCreator(Creator):
 
         session = fx.activeSession()
         if not session:
-            return
+            raise CreatorError(
+                "No active session. Open or create a session first."
+            )
 
         instance_node = None
         use_selection = pre_create_data.get("use_selection")
@@ -351,13 +353,12 @@ class SilhouetteImportLoader(SilhouetteLoader):
         self.update(container, context)
 
     def can_import_to_node(self, node) -> bool:
-
-        if isinstance(node, fx.Node):
-            return True
+        if not isinstance(node, fx.Node):
+            return False
 
         # Do not allow load to node that already has import
         # TODO: Support multiple containers per node
         if parse_container(node):
             return False
 
-        return False
+        return True

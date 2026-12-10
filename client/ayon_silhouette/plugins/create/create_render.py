@@ -26,5 +26,7 @@ class CreateRender(SilhouetteCreator):
                 f"{product_name}/{product_name}"
             )
 
+        return instance
+
     def get_instance_attr_defs(self):
         return lib.collect_animation_defs(self.create_context)
