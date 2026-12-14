@@ -300,7 +300,8 @@ class SilhouetteHost(
         # Note that save and load we respond to a 'project' whereas for new
         # we respond to a new 'session'.
         hook.add("post_save", partial(emit_event, "save"))
-        hook.add("post_load", partial(emit_event, "open"))
+        # The loaded project is not active yet in 'post_load'
+        hook.add("post_load", partial(defer, partial(emit_event, "open")))
         hook.add("session_created", partial(emit_event, "new"))
         # TODO: Detect a "save into another context" similar to Maya
 
@@ -490,43 +491,35 @@ def iter_instances(session=None):
 
 
 def on_open():
+    from ayon_core.tools.utils import SimplePopup
 
-    def _process():
-        from ayon_core.tools.utils import SimplePopup
+    validate_session()
 
-        validate_session()
+    if not any_outdated_containers():
+        return
 
-        if not any_outdated_containers():
-            return
+    log.warning("Project has outdated content.")
 
-        log.warning("Project has outdated content.")
+    # Find maya main window
+    parent = lib.get_main_window()
+    if parent is None:
+        log.info(
+            "Skipping outdated content pop-up"
+            " because Silhouette window can't be found.")
+        return
 
-        # Find maya main window
-        parent = lib.get_main_window()
-        if parent is None:
-            log.info(
-                "Skipping outdated content pop-up"
-                " because Silhouette window can't be found.")
-            return
+    # Show outdated pop-up
+    def _on_show_inventory():
+        host_tools.show_scene_inventory(parent=parent)
 
-        # Show outdated pop-up
-        def _on_show_inventory():
-            host_tools.show_scene_inventory(parent=parent)
-
-        dialog = SimplePopup(parent=parent)
-        dialog.setWindowTitle(
-            "Silhouette project has outdated content")
-        dialog.set_message(
-            "There are outdated containers in"
-            " your Silhouette project.")
-        dialog.on_clicked.connect(_on_show_inventory)
-        dialog.show()
-
-    # Even though the hook is 'post_load' it seems the project isn't actually
-    # active directly, so we defer the actual callback here for now to ensure
-    # we act upon the new project? We may need to rely on the
-    # `project_selected` hook instead
-    defer(_process)
+    dialog = SimplePopup(parent=parent)
+    dialog.setWindowTitle(
+        "Silhouette project has outdated content")
+    dialog.set_message(
+        "There are outdated containers in"
+        " your Silhouette project.")
+    dialog.on_clicked.connect(_on_show_inventory)
+    dialog.show()
 
 
 def on_save():
