@@ -15,8 +15,10 @@ def _set_frame_range(frame_start: int, frame_end: int, fps: float):
 
     with lib.undo_chunk("Set frame range"):
         session.frameRate = fps
-        session.startFrame = frame_start
+        # Set the duration before startFrame otherwise the viewer timeline
+        # will not update correctly, see: https://forum.borisfx.com/t/20386
         session.duration = frame_end - frame_start + 1
+        session.startFrame = frame_start
 
         # TODO: Should we influence any of below?
         #   E.g. render range is not writable
