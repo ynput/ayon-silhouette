@@ -1,12 +1,12 @@
 import os
-from ayon_core.addon import AYONAddon, IHostAddon
+from ayon_core.addon import AYONAddon, IHostAddon, IPluginPaths
 
 from .version import __version__
 
 SILHOUETTE_ADDON_ROOT = os.path.dirname(os.path.abspath(__file__))
 
 
-class SilhouetteAddon(AYONAddon, IHostAddon):
+class SilhouetteAddon(AYONAddon, IHostAddon, IPluginPaths):
     name = "silhouette"
     version = __version__
     host_name = "silhouette"
@@ -45,4 +45,11 @@ class SilhouetteAddon(AYONAddon, IHostAddon):
             # Silhouette doesn't natively support .zip but since the .sfx
             # projects are folders, we use zipped
             ".zip"
+        ]
+
+    def get_loader_action_plugin_paths(self, host_name):
+        if host_name != self.host_name:
+            return []
+        return [
+            os.path.join(SILHOUETTE_ADDON_ROOT, "plugins", "load_actions")
         ]
