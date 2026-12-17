@@ -32,7 +32,7 @@ def cache_instance_data(shared_data):
 
         session = fx.activeSession()
         if not session:
-            return cache
+            return shared_data
 
         for node in session.nodes:
             instances_data_by_uuid = lib.read(node, key=INSTANCES_DATA_KEY)
@@ -82,26 +82,22 @@ class SilhouetteCreator(Creator):
 
         session = fx.activeSession()
         if not session:
-            return
+            raise CreatorError(
+                "No active session. Open or create a session first."
+            )
 
         instance_node = None
         use_selection = pre_create_data.get("use_selection")
         selected_nodes = []
         if use_selection:
             # Allow to imprint on a currently selected node of the same type
-            # as this creator would generate. If the node is already imprinted
-            # by a Creator then raise an error - otherwise use it as the
-            # instance node.
+            # as this creator would generate. A node can hold multiple
+            # publish instances.
             valid_node_types = self.valid_node_types or {self.create_node_type}
             selected_nodes = [
                 node for node in fx.selection() if isinstance(node, fx.Node)]
             for node in selected_nodes:
                 if node.type in valid_node_types:
-                    data = lib.read(node)
-                    if data and data.get("creator_identifier"):
-                        raise CreatorError(
-                            "Selected node is already imprinted by a Creator."
-                        )
                     instance_node = node
                     self.log.info(
                         f"Using selected node as instance node: {node.label}")
@@ -351,13 +347,12 @@ class SilhouetteImportLoader(SilhouetteLoader):
         self.update(container, context)
 
     def can_import_to_node(self, node) -> bool:
-
-        if isinstance(node, fx.Node):
-            return True
+        if not isinstance(node, fx.Node):
+            return False
 
         # Do not allow load to node that already has import
         # TODO: Support multiple containers per node
         if parse_container(node):
             return False
 
-        return False
+        return True

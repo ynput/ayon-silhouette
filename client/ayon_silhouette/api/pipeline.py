@@ -1,4 +1,5 @@
 import os
+import time
 import logging
 import contextlib
 from pathlib import Path
@@ -41,6 +42,22 @@ except ImportError:
         version_up_current_workfile as save_next_version
     )
 
+# TODO: Import directly once 'package.py' requires an ayon-core version
+#   with task in-use notification (ynput/ayon-core#2160). Until then the
+#   addon also works with older ayon-core versions.
+try:
+    from ayon_core.host import ITaskInUseHost
+    from ayon_core.pipeline.workfile.task_usage import (
+        install_task_usage_tracker,
+        uninstall_task_usage_tracker,
+    )
+    HAS_TASK_IN_USE = True
+except ImportError:
+    class ITaskInUseHost:
+        """Interface is not available in older ayon-core versions."""
+
+    HAS_TASK_IN_USE = False
+
 import fx
 import hook
 
@@ -57,17 +74,54 @@ WORKFILE_BUILD_PATH = os.path.join(PLUGINS_DIR, "workfile_build")
 AYON_CONTAINERS = lib.AYON_CONTAINERS
 AYON_CONTEXT_CREATOR_IDENTIFIER = "io.ayon.create.context"
 
+# How often Python threads can continue while Silhouette is idle, see
+#   '_keep_python_threads_running'
+PYTHON_THREADS_INTERVAL_MS = 5000
+
+_python_threads_timer = None
+
+# Reused so repeated saves update one pop-up instead of stacking new ones
+_session_popup = None
+
 
 def defer(callable, timeout=0):
     """Defer a callable to the next event loop."""
     QtCore.QTimer.singleShot(timeout, callable)
 
 
+def _release_gil():
+    time.sleep(0.001)
+
+
+def _keep_python_threads_running():
+    """Let Python threads continue regularly while Silhouette is idle.
+
+    Silhouette initializes Python and keeps the GIL locked in the main
+    thread while it does not run Python code. Python threads, e.g. task
+    in-use heartbeats or the websocket of AYON tools, then do not run at
+    all while Silhouette is idle. The timer releases the GIL for
+    a moment, so each waiting thread can do one step.
+
+    'time.sleep(0)' is not enough, the main thread takes the GIL back
+    before a waiting thread can take it.
+    """
+    global _python_threads_timer
+
+    if _python_threads_timer is not None:
+        return
+    timer = QtCore.QTimer(QtCore.QCoreApplication.instance())
+    timer.timeout.connect(_release_gil)
+    timer.start(PYTHON_THREADS_INTERVAL_MS)
+    _python_threads_timer = timer
+
+
 def _get_project() -> "fx.Project":
     return fx.activeProject()
 
 
-class SilhouetteHost(HostBase, IWorkfileHost, ILoadHost, IPublishHost):
+class SilhouetteHost(
+    HostBase, IWorkfileHost, ILoadHost, IPublishHost, ITaskInUseHost
+):
     name = "silhouette"
 
     context_data_key = "AYON_context"
@@ -92,10 +146,21 @@ class SilhouetteHost(HostBase, IWorkfileHost, ILoadHost, IPublishHost):
             defer(partial(self._install_menu, project_settings))
             defer(partial(self._install_shortcuts, project_settings),
                   timeout=500)
+            if HAS_TASK_IN_USE:
+                defer(self._install_task_usage)
+            defer(_keep_python_threads_running)
         self._install_hooks()
 
         register_event_callback("open", on_open)
+        register_event_callback("save", on_save)
         register_event_callback("init", on_init)
+
+    def _install_task_usage(self):
+        install_task_usage_tracker(self)
+        # Silhouette does not call 'atexit' callbacks on exit
+        QtCore.QCoreApplication.instance().aboutToQuit.connect(
+            uninstall_task_usage_tracker
+        )
 
     def _install_menu(self, project_settings: dict):
         parent = lib.get_main_window()
@@ -235,7 +300,8 @@ class SilhouetteHost(HostBase, IWorkfileHost, ILoadHost, IPublishHost):
         # Note that save and load we respond to a 'project' whereas for new
         # we respond to a new 'session'.
         hook.add("post_save", partial(emit_event, "save"))
-        hook.add("post_load", partial(emit_event, "open"))
+        # The loaded project is not active yet in 'post_load'
+        hook.add("post_load", partial(defer, partial(emit_event, "open")))
         hook.add("session_created", partial(emit_event, "new"))
         # TODO: Detect a "save into another context" similar to Maya
 
@@ -425,41 +491,93 @@ def iter_instances(session=None):
 
 
 def on_open():
+    from ayon_core.tools.utils import SimplePopup
 
-    def _process():
+    validate_session()
+
+    if not any_outdated_containers():
+        return
+
+    log.warning("Project has outdated content.")
+
+    # Find maya main window
+    parent = lib.get_main_window()
+    if parent is None:
+        log.info(
+            "Skipping outdated content pop-up"
+            " because Silhouette window can't be found.")
+        return
+
+    # Show outdated pop-up
+    def _on_show_inventory():
+        host_tools.show_scene_inventory(parent=parent)
+
+    dialog = SimplePopup(parent=parent)
+    dialog.setWindowTitle(
+        "Silhouette project has outdated content")
+    dialog.set_message(
+        "There are outdated containers in"
+        " your Silhouette project.")
+    dialog.on_clicked.connect(_on_show_inventory)
+    dialog.show()
+
+
+def on_save():
+    validate_session()
+
+
+def validate_session():
+    """Warn when the active session does not match the current task.
+
+    Shows a pop-up with a button to apply the task's resolution, pixel
+    aspect, FPS and frame range to the active session.
+    """
+    global _session_popup
+
+    session = fx.activeSession()
+    task_entity = get_current_task_entity()
+    if not session or not task_entity:
+        return
+
+    mismatches = lib.get_session_mismatches(session, task_entity)
+    if not mismatches:
+        if _session_popup is not None:
+            _session_popup.close()
+        return
+
+    context = get_current_context()
+    message = "Session '{}' does not match {} > {}\n{}".format(
+        session.label,
+        context["folder_path"],
+        context["task_name"],
+        "\n".join(mismatches)
+    )
+    log.warning(message)
+
+    parent = lib.get_main_window()
+    if not fx.gui or parent is None:
+        return
+
+    if _session_popup is None:
         from ayon_core.tools.utils import SimplePopup
 
-        if not any_outdated_containers():
-            return
+        _session_popup = SimplePopup(parent=parent)
+        _session_popup.setWindowTitle(
+            "Silhouette session does not match the task")
+        _session_popup.set_button_text("Repair")
+    else:
+        _session_popup.on_clicked.disconnect()
+    _session_popup.on_clicked.connect(
+        partial(_on_repair_session, session, task_entity))
+    _session_popup.set_message(message)
+    _session_popup.show()
 
-        log.warning("Project has outdated content.")
 
-        # Find maya main window
-        parent = lib.get_main_window()
-        if parent is None:
-            log.info(
-                "Skipping outdated content pop-up"
-                " because Silhouette window can't be found.")
-            return
-
-        # Show outdated pop-up
-        def _on_show_inventory():
-            host_tools.show_scene_inventory(parent=parent)
-
-        dialog = SimplePopup(parent=parent)
-        dialog.setWindowTitle(
-            "Silhouette project has outdated content")
-        dialog.set_message(
-            "There are outdated containers in"
-            " your Silhouette project.")
-        dialog.on_clicked.connect(_on_show_inventory)
-        dialog.show()
-
-    # Even though the hook is 'post_load' it seems the project isn't actually
-    # active directly, so we defer the actual callback here for now to ensure
-    # we act upon the new project? We may need to rely on the
-    # `project_selected` hook instead
-    defer(_process)
+def _on_repair_session(session, task_entity):
+    """Apply the task's settings to the session."""
+    with lib.undo_chunk("Set session from task"):
+        lib.set_resolution_from_entity(session, task_entity)
+        lib.set_frame_range_from_entity(session, task_entity)
 
 
 def on_init():
