@@ -2,6 +2,7 @@
 import contextlib
 import json
 import logging
+import math
 import os
 import platform
 import zipfile
@@ -152,6 +153,10 @@ def imprint_property(node, data, key):
         prop.hidden = True
         node.addProperty(prop)
 
+    # Exclude from 'Reset All' (Silhouette 2025+)
+    if hasattr(prop, "noReset"):
+        prop.noReset = True
+
     # Set value
     prop.value = value
 
@@ -229,16 +234,17 @@ def set_resolution_from_entity(session, task_entity):
 
 
 def set_frame_range_from_entity(session, task_entity):
-    """Set frame range and FPS from task entity attributes.
+    """Set frame range including handles and FPS from task entity attributes.
 
     Args:
         session (fx.Session): The Silhouette session.
         task_entity (dict): Task entity.
 
     """
-    frame_start = task_entity["attrib"]["frameStart"]
-    frame_end = task_entity["attrib"]["frameEnd"]
-    fps = task_entity["attrib"]["fps"]
+    attrib = task_entity["attrib"]
+    frame_start = attrib["frameStart"] - attrib["handleStart"]
+    frame_end = attrib["frameEnd"] + attrib["handleEnd"]
+    fps = attrib["fps"]
 
     with undo_chunk("Set session frame range"):
         session.frameRate = fps
@@ -246,6 +252,38 @@ def set_frame_range_from_entity(session, task_entity):
         # will not update correctly, see: https://forum.borisfx.com/t/20386
         session.duration = (frame_end - frame_start) + 1
         session.startFrame = frame_start
+
+
+def get_session_mismatches(session, task_entity) -> List[str]:
+    """Return the session settings that do not match the task entity.
+
+    Checks the settings that `set_resolution_from_entity` and
+    `set_frame_range_from_entity` apply.
+
+    Args:
+        session (fx.Session): The Silhouette session.
+        task_entity (dict): Task entity.
+
+    Returns:
+        List[str]: One message per mismatching setting.
+
+    """
+    attrib = task_entity["attrib"]
+    checks = [
+        ("Resolution Width", session.width, attrib["resolutionWidth"]),
+        ("Resolution Height", session.height, attrib["resolutionHeight"]),
+        ("Pixel Aspect", session.pixelAspect, attrib["pixelAspect"]),
+        ("FPS", session.frameRate, attrib["fps"]),
+        ("Frame Start", session.startFrame, attrib["frameStart"]),
+        ("Frame End",
+         session.startFrame + session.duration - 1,
+         attrib["frameEnd"]),
+    ]
+    return [
+        f"{label} {round(current, 3)} should be {round(expected, 3)}"
+        for label, current, expected in checks
+        if not math.isclose(current, expected, abs_tol=0.001)
+    ]
 
 
 def set_bit_depth_from_settings(session, project_settings: dict):

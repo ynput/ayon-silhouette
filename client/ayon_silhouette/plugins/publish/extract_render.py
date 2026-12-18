@@ -32,15 +32,25 @@ class SilhouetteExtractRender(publish.Extractor):
 
         # Render node in the session
         session = instance.context.data["silhouetteSession"]
+        # The renderer takes frames relative to the session start and numbers
+        # the files from the session's output start frame
+        session_start = int(session.startFrame)
+        frames = [frame - session_start for frame in range(start, end + 1)]
+        output_start = session.property("output.start")
+        original_output_start = output_start.value
+        output_start.value = start
         renderer = Renderer()
-        finished = renderer.render({
-                "session": session,
-                "nodes": [output_node],
-                # Override frame range
-                "frames": list(range(start, end + 1))
-            },
-            progress=get_progress_handler()
-        )
+        try:
+            finished = renderer.render({
+                    "session": session,
+                    "nodes": [output_node],
+                    # Override frame range
+                    "frames": frames
+                },
+                progress=get_progress_handler()
+            )
+        finally:
+            output_start.value = original_output_start
 
         if not finished:
             raise publish.PublishError("Render was cancelled or interrupted.")
